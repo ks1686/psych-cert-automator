@@ -1,9 +1,11 @@
 """Demo: verify all 5 certificate types can be generated end-to-end."""
+
 from datetime import date, datetime, time
 from pathlib import Path
 
 from src.pipeline import run_pipeline
-from tests.synthetic import write_zoom, write_qualtrics
+
+from tests.synthetic import write_qualtrics, write_zoom
 
 
 def _dt(year: int, month: int, day: int, hour: int, minute: int) -> datetime:
@@ -14,29 +16,45 @@ def test_all_five_certificate_types_generate(tmp_path: Path) -> None:
     """APA, NASP, NY, NBCC, and Attendance certificates all generate."""
     zoom_rows = [
         (
-            "Alice Anderson", "alice@example.test",
-            _dt(2026, 11, 2, 8, 45), _dt(2026, 11, 2, 12, 15), "No",
+            "Alice Anderson",
+            "alice@example.test",
+            _dt(2026, 11, 2, 8, 45),
+            _dt(2026, 11, 2, 12, 15),
+            "No",
         ),
         (
-            "Bob Martinez", "bob@example.test",
-            _dt(2026, 11, 2, 8, 50), _dt(2026, 11, 2, 12, 10), "No",
+            "Bob Martinez",
+            "bob@example.test",
+            _dt(2026, 11, 2, 8, 50),
+            _dt(2026, 11, 2, 12, 10),
+            "No",
         ),
         (
-            "Carol Chen", "carol@example.test",
-            _dt(2026, 11, 2, 8, 48), _dt(2026, 11, 2, 12, 12), "No",
+            "Carol Chen",
+            "carol@example.test",
+            _dt(2026, 11, 2, 8, 48),
+            _dt(2026, 11, 2, 12, 12),
+            "No",
         ),
         (
-            "David Kim", "david@example.test",
-            _dt(2026, 11, 2, 8, 55), _dt(2026, 11, 2, 12, 8), "No",
+            "David Kim",
+            "david@example.test",
+            _dt(2026, 11, 2, 8, 55),
+            _dt(2026, 11, 2, 12, 8),
+            "No",
         ),
         (
-            "Elena Volkov", "elena@example.test",
-            _dt(2026, 11, 2, 8, 52), _dt(2026, 11, 2, 12, 14), "No",
+            "Elena Volkov",
+            "elena@example.test",
+            _dt(2026, 11, 2, 8, 52),
+            _dt(2026, 11, 2, 12, 14),
+            "No",
         ),
     ]
     zoom_path = tmp_path / "zoom.xlsx"
     write_zoom(
-        zoom_path, zoom_rows,
+        zoom_path,
+        zoom_rows,
         meeting_start=_dt(2026, 11, 2, 8, 47),
         meeting_end=_dt(2026, 11, 2, 12, 11),
     )
