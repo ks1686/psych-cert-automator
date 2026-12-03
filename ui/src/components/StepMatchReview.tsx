@@ -280,6 +280,7 @@ export default function StepMatchReview({
       ceRequests: initialData.ceRequests,
       sessionStart: initialData.sessionStart,
       sessionEnd: initialData.sessionEnd,
+      trainingDate: initialData.trainingDate,
       startTime: initialData.startTime,
       endTime: initialData.endTime,
       zoomHost: initialData.zoomHost,
