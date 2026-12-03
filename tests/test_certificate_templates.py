@@ -73,8 +73,35 @@ def test_output_filename_pattern() -> None:
         license_number=None,
         issue_date=date(2026, 3, 21),
     )
-    assert out.output_basename == "Benas_CECertificate_Smith_3.20.26"
-    assert out.output_filename == "Benas_CECertificate_Smith_3.20.26.pdf"
+    assert out.output_basename == "Benas CE Certificate - Smith 3.20.26"
+    assert out.output_filename == "Benas CE Certificate - Smith 3.20.26.pdf"
+
+
+def test_output_filename_labels_every_certificate_type() -> None:
+    """Jessica Benas: last name, instructor, date, then the type label.
+
+    APA has no label. The same person requesting two types keeps one last
+    name and is distinguished by the label.
+    """
+    shared = {
+        "ce_credits": 3,
+        "training_title": "Ethics",
+        "training_date": date(2026, 10, 26),
+        "instructor_name": "Dr. Jane Smith",
+        "license_number": None,
+        "issue_date": date(2026, 10, 27),
+        "full_name": "Robert Zambrano",
+    }
+    expected = {
+        "APA": "Zambrano CE Certificate - Smith 10.26.26",
+        "Psychologist (New York)": "Zambrano CE Certificate - Smith 10.26.26 NY",
+        "NASP": "Zambrano CE Certificate - Smith 10.26.26 NASP",
+        "Counselor (NBCC)": "Zambrano CE Certificate - Smith 10.26.26 NBCC",
+        "Certificate of Attendance": "Zambrano CE Certificate - Smith 10.26.26 COA",
+    }
+    for ce_type, stem in expected.items():
+        out = CertificateOutput(ce_type=CEType(ce_type), **shared)
+        assert out.output_basename == stem
 
 
 def test_output_filename_sanitizes_at_sign() -> None:
@@ -89,8 +116,8 @@ def test_output_filename_sanitizes_at_sign() -> None:
         issue_date=date(2026, 1, 2),
     )
     assert "@" not in out.output_filename
-    assert out.output_basename.startswith("O_Brien_CECertificate_")
-    assert out.output_basename.endswith("_1.2.26")
+    assert out.output_basename.startswith("O_Brien CE Certificate -")
+    assert out.output_basename.endswith("1.2.26")
     assert "1_2_26" not in out.output_basename
 
 
@@ -110,9 +137,9 @@ def test_allocate_unique_basenames_disambiguates_same_last_name() -> None:
     ]
     stems = allocate_unique_basenames(outputs)
     assert len(stems) == len(set(stems))
-    assert stems[0] == "Jones_CECertificate_Smith_3.20.26"
-    assert "Bob" in stems[1] or stems[1].endswith("_APA") or stems[1] != stems[0]
-    assert stems[2] != stems[0]
+    assert stems[0] == "Jones CE Certificate - Smith 3.20.26"
+    assert stems[1] == "Jones Bob CE Certificate - Smith 3.20.26"
+    assert stems[2] == "Jones CE Certificate - Smith 3.20.26 NASP"
 
 
 def test_allocate_unique_basenames_identical_full_names() -> None:
@@ -131,7 +158,7 @@ def test_allocate_unique_basenames_identical_full_names() -> None:
     ]
     stems = allocate_unique_basenames(outputs)
     assert stems[0] != stems[1]
-    assert stems[0] == "Sam_CECertificate_Lee_3.20.26"
+    assert stems[0] == "Sam CE Certificate - Lee 3.20.26"
 
 
 def test_format_training_date_range() -> None:
@@ -374,3 +401,23 @@ def test_ny_omits_license_label_when_number_missing(tmp_path: Path) -> None:
     texts = _leaf_paragraph_texts(dest)
     assert "Renée Chloé D'Amico" in texts
     assert all("NY Psychology License" not in text for text in texts)
+
+
+def test_ny_prints_license_between_name_and_has_attended(tmp_path: Path) -> None:
+    dest = tmp_path / "filled.docx"
+    ctx = TemplateRenderContext(
+        full_name="Renée Chloé D'Amico",
+        training_title="Short Title",
+        instructor_name="Dr. Amira Solano",
+        ce_credits=3,
+        license_number="012345",
+        date_display="October 6, 2026",
+        time_display="9:00 AM - 12:00 PM",
+        is_virtual=True,
+        location=None,
+    )
+    fill_template(template_path_for("NY"), dest, build_replacements("ny", ctx))
+    texts = _leaf_paragraph_texts(dest)
+    name_at = texts.index("Renée Chloé D'Amico")
+    assert texts[name_at + 1] == "NY Psychology License # 012345"
+    assert texts[name_at + 2].startswith("has attended")

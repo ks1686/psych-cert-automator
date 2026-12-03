@@ -36,7 +36,7 @@ def _run(
         training_date=date(2026, 10, 6),
         instructor=_INSTRUCTOR,
         ce_credits=3,
-        ce_types=["APA", "NASP", "NY", "NBCC"],
+        ce_types=["APA", "NASP", "NY", "NBCC", "Attendance"],
         start_time=time(9, 0),
         end_time=time(12, 0),
         output_dir=str(tmp_path),

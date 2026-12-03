@@ -362,7 +362,10 @@ def _override_target(
     When several Zoom attendees share that display name (they are labelled
     ``"Name (email)"``), the override is ambiguous until the email picks one.
     """
-    if any(zoom_name in raws for raws in norm_to_zoom.values()):
+    exact = [raw for raws in norm_to_zoom.values() for raw in raws if raw == zoom_name]
+    if len(exact) > 1:
+        return MatchAmbiguous(candidates=tuple(exact))
+    if len(exact) == 1:
         return MatchSuccess(matched_name=zoom_name, confidence=1.0)
     same = norm_to_zoom.get(normalize_name(zoom_name), [])
     if len(same) > 1:
@@ -427,30 +430,53 @@ def batch_match(
         triples.  The ``ParticipantAttendance`` is ``None`` when the match
         result is ``MatchAmbiguous`` or ``MatchNotFound``.
     """
-    zoom_lookup: dict[str, ParticipantAttendance] = {}
-    for p in zoom_participants:
-        if p.name_raw not in zoom_lookup:
-            zoom_lookup[p.name_raw] = p
-
+    by_label = rows_by_label(zoom_participants)
     match_results = match_requests(
-        list(zoom_lookup.keys()),
-        [(r.name_on_certificate, r.email) for r in ce_requests],
+        [person.name_raw for person in zoom_participants],
+        [(request.name_on_certificate, request.email) for request in ce_requests],
         manual_overrides,
-        zoom_emails={name: p.email for name, p in zoom_lookup.items()},
+        zoom_emails={
+            label: next((row.email for row in rows if row.email), None)
+            for label, rows in by_label.items()
+        },
     )
 
     output: list[tuple[CERequest, ParticipantAttendance | None, MatchResult]] = []
     for request, result in zip(ce_requests, match_results, strict=True):
-        participant: ParticipantAttendance | None = None
-        match result:
-            case MatchSuccess(matched_name=matched):
-                participant = zoom_lookup.get(matched)
-            case MatchAmbiguous():
-                pass
-            case MatchNotFound():
-                pass
-            case _:
-                assert_never(result)
-        output.append((request, participant, result))
+        resolved, participant = resolve_matched_row(result, by_label)
+        output.append((request, participant, resolved))
 
     return output
+
+
+def rows_by_label(
+    participants: list[ParticipantAttendance],
+) -> dict[str, list[ParticipantAttendance]]:
+    """Group attendance rows by their display label, keeping every row."""
+    grouped: dict[str, list[ParticipantAttendance]] = {}
+    for person in participants:
+        grouped.setdefault(person.name_raw, []).append(person)
+    return grouped
+
+
+def resolve_matched_row(
+    result: MatchResult,
+    by_label: dict[str, list[ParticipantAttendance]],
+) -> tuple[MatchResult, ParticipantAttendance | None]:
+    """Attach the one attendance row a match names.
+
+    Two rows with the same label are not a match. The first row's total is
+    not used for both.
+    """
+    match result:
+        case MatchSuccess(matched_name=matched):
+            rows = by_label.get(matched, [])
+            if len(rows) == 1:
+                return result, rows[0]
+            if len(rows) > 1:
+                return MatchAmbiguous(candidates=tuple(row.name_raw for row in rows)), None
+            return result, None
+        case MatchAmbiguous() | MatchNotFound():
+            return result, None
+        case _:
+            assert_never(result)

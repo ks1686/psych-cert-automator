@@ -48,6 +48,34 @@ def test_groups_by_normalized_name() -> None:
     assert len(names) == 15  # no merging of distinct names
 
 
+def test_unique_users_report_keeps_each_total(tmp_path: Path) -> None:
+    """The unique-users export is one row per person and has no meeting clock.
+
+    A repeated name is not added to the first row. Each row is already a total.
+    """
+    path = tmp_path / "unique.csv"
+    path.write_text(
+        "\ufeffName (original name),Total duration (minutes),Guest\n"
+        "Avery Stone,86,Yes\n"
+        '"Mina Sol, PsyD",63,Yes\n'
+        "Avery Stone,40,No\n",
+        encoding="utf-8",
+    )
+
+    session = parse_zoom_attendance(str(path))
+
+    assert session.session_start is None
+    assert session.session_end is None
+    assert session.host is None
+    by_name = [(p.name_raw, int(p.total_attended_minutes)) for p in session.participants]
+    assert by_name == [
+        ("Avery Stone (86 min)", 86),
+        ("Avery Stone (40 min)", 40),
+        ("Mina Sol, PsyD", 63),
+    ]
+    assert all(p.first_join is None and p.last_leave is None for p in session.participants)
+
+
 def test_file_not_found() -> None:
     """Given a non-existent filepath, parse_zoom_attendance raises ZoomParseError
     with the filepath and a descriptive reason."""

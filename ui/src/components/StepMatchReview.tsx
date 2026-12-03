@@ -60,8 +60,8 @@ export interface MatchEntryWire {
 
 export interface ParticipantSummary {
   name: string;
-  first_join: string;
-  last_leave: string;
+  first_join: string | null;
+  last_leave: string | null;
   total_attended_minutes: number;
   segments_count: number;
 }
@@ -81,6 +81,8 @@ export interface MatchData {
   ceRequests: CERequestSummary[];
   sessionStart: string;
   sessionEnd: string;
+  /** Workshop date. The server uses it when the Zoom file has no meeting clock. */
+  trainingDate?: string;
   /** Typed session start/end (HH:MM) from Step 1; eligibility uses these. */
   startTime?: string;
   endTime?: string;
@@ -231,10 +233,11 @@ export default function StepMatchReview({
           zoom_path: initialData.zoomPath,
           zoom_participants: initialData.zoomParticipants,
           ce_requests: initialData.ceRequests,
-          session_start: initialData.sessionStart,
-          session_end: initialData.sessionEnd,
+          session_start: initialData.sessionStart || undefined,
+          session_end: initialData.sessionEnd || undefined,
           start_time: initialData.startTime || undefined,
           end_time: initialData.endTime || undefined,
+          training_date: initialData.trainingDate || undefined,
           overrides:
             Object.keys(overrides).length > 0 ? overrides : undefined,
         }),
@@ -263,6 +266,7 @@ export default function StepMatchReview({
     initialData.ceRequests,
     initialData.sessionStart,
     initialData.sessionEnd,
+    initialData.trainingDate,
     initialData.startTime,
     initialData.endTime,
   ]);

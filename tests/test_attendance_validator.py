@@ -149,6 +149,23 @@ def test_edge_case_full_missed() -> None:
     assert result.failure_reason is not None
 
 
+def test_unique_users_total_uses_the_fifteen_minute_grace() -> None:
+    """A total-duration export has no join or leave. Missed time is the shortfall."""
+    present = ParticipantAttendance.from_total_duration("Avery Stone", 170)
+    short = ParticipantAttendance.from_total_duration("Blair Chen", 164)
+
+    present_result = validate_attendance(present, SESSION_START, SESSION_END)
+    short_result = validate_attendance(short, SESSION_START, SESSION_END)
+
+    assert present_result.is_eligible
+    assert present_result.total_missed_minutes == 10.0
+    assert present_result.total_attended_minutes == 170
+    assert not short_result.is_eligible
+    assert short_result.total_missed_minutes == 16.0
+    assert short_result.failure_reason is not None
+    assert "164m of 180m" in short_result.failure_reason
+
+
 def test_zero_duration_session() -> None:
     """Given session_start == session_end, attendance is evaluated without crashing.
     A participant on time has 0 late, 0 early, 0 total missed."""

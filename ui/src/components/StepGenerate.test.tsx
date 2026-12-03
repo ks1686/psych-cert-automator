@@ -181,12 +181,37 @@ test("shows Generate Again after a successful generation", async () => {
   ).toBeEnabled();
 });
 
-test("counts only offered CE types, and still counts attendance", () => {
-  const { unmount } = render(
+test("counts certificate of attendance only when it is offered", () => {
+  const { unmount: unmountApa } = render(
     <StepGenerate
       onBack={vi.fn()}
       onReset={vi.fn()}
       matchData={matchData}
+      trainingMetadata={{ ...trainingMetadata, ce_types_offered: ["NASP"] }}
+      uploadData={uploadData}
+    />,
+  );
+  expect(
+    screen.getByText("No eligible certificates found. All participants are ineligible."),
+  ).toBeInTheDocument();
+  unmountApa();
+
+  const attendanceMatch = {
+    ...matchData,
+    ceRequests: [
+      {
+        name_on_certificate: "Alex Rivera",
+        email: "alex@example.com",
+        ce_type: "Certificate of Attendance",
+        license_number: null,
+      },
+    ],
+  };
+  const { unmount } = render(
+    <StepGenerate
+      onBack={vi.fn()}
+      onReset={vi.fn()}
+      matchData={attendanceMatch}
       trainingMetadata={{ ...trainingMetadata, ce_types_offered: ["NASP"] }}
       uploadData={uploadData}
     />,
@@ -200,18 +225,11 @@ test("counts only offered CE types, and still counts attendance", () => {
     <StepGenerate
       onBack={vi.fn()}
       onReset={vi.fn()}
-      matchData={{
-        ...matchData,
-        ceRequests: [
-          {
-            name_on_certificate: "Alex Rivera",
-            email: "alex@example.com",
-            ce_type: "Certificate of Attendance",
-            license_number: null,
-          },
-        ],
+      matchData={attendanceMatch}
+      trainingMetadata={{
+        ...trainingMetadata,
+        ce_types_offered: ["NASP", "Attendance"],
       }}
-      trainingMetadata={{ ...trainingMetadata, ce_types_offered: ["NASP"] }}
       uploadData={uploadData}
     />,
   );

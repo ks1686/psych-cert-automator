@@ -18,6 +18,7 @@ export interface Step1Overrides {
   nasp?: boolean;
   ny?: boolean;
   nbcc?: boolean;
+  attendance?: boolean;
 }
 
 const DEFAULT_STEP1 = {
@@ -31,6 +32,7 @@ const DEFAULT_STEP1 = {
   nasp: false,
   ny: false,
   nbcc: false,
+  attendance: true,
 } as const;
 
 /** Fill Step 1 with a valid virtual single-day session. Does not click Next. */
@@ -51,6 +53,7 @@ export async function fillStep1Valid(
   await setCheckbox(page, "#nasp", data.nasp);
   await setCheckbox(page, "#ny", data.ny);
   await setCheckbox(page, "#nbcc", data.nbcc);
+  await setCheckbox(page, "#attendance", data.attendance);
 }
 
 async function setCheckbox(

@@ -8,6 +8,7 @@ from enum import StrEnum, unique
 from typing import TYPE_CHECKING
 
 from src.models.participant import surname
+from src.models.template_key import filename_label
 
 if TYPE_CHECKING:
     from datetime import date, datetime
@@ -97,24 +98,13 @@ class CertificateOutput:
 
     @property
     def output_basename(self) -> str:
-        """Filename stem: ``{LastName}_CECertificate_{InstructorLast}_{M.D.YY}``.
+        """Filename stem from Jessica Benas's spec.
 
-        Recipient and instructor last names are taken from the final whitespace-
-        separated token. Unsafe characters (including ``@``) are sanitized.
-        The date uses dots (e.g. ``3.15.26``) and is not passed through
-        filename sanitization, so dots are kept.
+        ``{Last} CE Certificate - {InstructorLast} {M.D.YY}`` plus a type
+        label when it is not APA: ``NY``, ``NASP``, ``NBCC``, or ``COA``.
+        Last names are sanitized; the date keeps its dots.
         """
-        recipient_last = _last_name(self.full_name)
-        instructor_last = _last_name(self.instructor_name)
-        date_str = format_output_date(self.training_date)
-        return "_".join(
-            [
-                _filename_part(recipient_last),
-                "CECertificate",
-                _filename_part(instructor_last),
-                date_str,
-            ]
-        )
+        return _certificate_stem(self)
 
     @property
     def output_filename(self) -> str:
@@ -144,9 +134,9 @@ def _first_name(full_name: str) -> str:
 def allocate_unique_basenames(outputs: list[CertificateOutput]) -> list[str]:
     """Assign unique filename stems for a certificate batch.
 
-    Prefers ``{Last}_CECertificate_{InstructorLast}_{Date}``. On collision
-    (same last name, identical full names, or multiple CE types), disambiguates
-    with first name, then CE type, then a numeric suffix.
+    Prefers ``{Last} CE Certificate - {InstructorLast} {Date} {Label}``.
+    The label already separates CE types for one person. A shared last name
+    on the same label adds the first name, then a numeric suffix.
     """
     used: set[str] = set()
     assigned: list[str] = []
@@ -168,31 +158,31 @@ def allocate_unique_basenames(outputs: list[CertificateOutput]) -> list[str]:
     return assigned
 
 
-def _basename_candidates(output: CertificateOutput) -> list[str]:
-    preferred = output.output_basename
+def _certificate_stem(
+    output: CertificateOutput,
+    *,
+    recipient_first: str = "",
+) -> str:
+    """One filename stem. Pass ``recipient_first`` only to break a collision."""
     recipient_last = _filename_part(_last_name(output.full_name))
-    recipient_first = _filename_part(_first_name(output.full_name))
     instructor_last = _filename_part(_last_name(output.instructor_name))
-    date_str = format_output_date(output.training_date)
-    ce_part = _filename_part(str(output.ce_type))
+    who = f"{recipient_last} {recipient_first}" if recipient_first else recipient_last
+    base = f"{who} CE Certificate - {instructor_last} {format_output_date(output.training_date)}"
+    label = filename_label(str(output.ce_type))
+    if label:
+        return f"{base} {label}"
+    return base
 
-    with_first = "_".join(
-        part
-        for part in (
-            recipient_last,
-            recipient_first or None,
-            "CECertificate",
-            instructor_last,
-            date_str,
-        )
-        if part
-    )
-    return [
-        preferred,
-        with_first,
-        f"{preferred}_{ce_part}",
-        f"{with_first}_{ce_part}",
-    ]
+
+def _basename_candidates(output: CertificateOutput) -> list[str]:
+    preferred = _certificate_stem(output)
+    raw_first = _first_name(output.full_name).strip()
+    if not raw_first:
+        return [preferred]
+    with_first = _certificate_stem(output, recipient_first=_filename_part(raw_first))
+    if with_first == preferred:
+        return [preferred]
+    return [preferred, with_first]
 
 
 @unique

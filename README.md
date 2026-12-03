@@ -9,10 +9,10 @@ Built for the GSAPP Psychology Department at Rutgers. Desktop installers are pub
 
 ## What it does
 
-1. Reads a Zoom attendance report, `.xlsx` or `.csv` (who joined, when they left, and who the host was). An extra title row above the header is fine.
+1. Reads a Zoom attendance report, `.xlsx` or `.csv`. The usage report has join and leave times (an extra title row above the header is fine). The unique-users report has one row per person with a total duration and no meeting clock; attendance is then the entered session length minus that total. A repeated name is not added together. Review Matches asks which row to use, and neither total is used until one row is picked.
 2. Reads a Qualtrics CE request export, `.xlsx` or `.csv` (name, email, requested CE type, and an optional NY license number). The standard three header rows are handled, unfinished responses are dropped, and when one person submits more than once for the same CE type only the latest submission is kept.
 3. Matches people across the two files by name, ignoring case, accents, apostrophe style, and honorifics, and uses email to confirm or break ties. Only an exact match is accepted automatically. A partial match (for example a shared first name only) is marked Needs review and gets a certificate only after someone clicks Include in Review Matches, or adds it to `--manual-overrides` on the CLI.
-4. Keeps a request when late arrival, early departure, and total time missed (including mid-session gaps) are each 15 minutes or less, measured against the session start and end times you enter. Waiting-room rows are ignored.
+4. Keeps a request when late arrival, early departure, and total time missed (including mid-session gaps) are each 15 minutes or less, measured against the session start and end times you enter. Waiting-room rows are ignored. A unique-users report has no join or leave times, so the same 15 minutes is the gap between the entered session length and the reported total.
 5. Fills the official Word template for that CE type and writes a PDF. A certificate that converts to two pages, or a name in a script the template fonts cannot print (for example Chinese), is listed as a warning to check before sending.
 6. Writes `ineligibility_report.xlsx` for anyone who was skipped, with the reason.
 
@@ -30,11 +30,11 @@ Running again into the same folder never overwrites earlier files: new certifica
 | NBCC, or counselor | `templates/nbcc.docx` | US Letter, landscape |
 | Anything else, including a former BCBA request | `templates/attendance.docx` | US Letter, portrait |
 
-Certificate of Attendance is the fallback when the Qualtrics choice does not match NY, APA, NASP, or NBCC. The desktop wizard offers APA, NASP, NY, and NBCC. Attendance is selected automatically.
+Certificate of Attendance is the template when the Qualtrics choice does not match NY, APA, NASP, or NBCC, including a general certificate of completion. The desktop wizard offers it next to APA, NASP, NY, and NBCC. It is on unless you clear that checkbox. The CLI issues those certificates when `--ce-types` includes `Attendance`.
 
 Virtual events keep the template's virtual location and format. NASP virtual certificates say "via Live Zoom Webinar". In-person events print the location you enter, and NASP says "at {location}". A multi-day event with an end date prints a start and end date on the certificate.
 
-Each file is named `LastName_CECertificate_InstructorLastName_M.D.YY.pdf` (for example `Chen_CECertificate_Solano_10.6.26.pdf`). If two certificates would share that name, the first name is added, then the CE type, then a number. Characters that are unsafe in a filename, including accents, are replaced in the file name. The name printed on the certificate keeps accents, apostrophes, and hyphens.
+Each file is named `{Last name} CE Certificate - {Instructor last name} {M.D.YY} {label}.pdf`. The label is blank for APA, `NY`, `NASP`, `NBCC`, or `COA` (for example `Chen CE Certificate - Solano 10.6.26.pdf` and `Chen CE Certificate - Solano 10.6.26 NY.pdf`). If two certificates would still share that name, the first name is added, then a number. Characters that are unsafe in a filename, including accents, are replaced in the name parts. The name printed on the certificate keeps accents, apostrophes, and hyphens.
 
 PDF conversion uses the bundled `dxpdf` converter. LibreOffice and Microsoft Word are optional fallbacks. If conversion fails, the filled `.docx` is kept and a warning is logged. Template fonts such as Californian FB, Calibri, and Times are not embedded in the Word files. `dxpdf` substitutes and embeds Arimo, Tinos, and Noto Sans. That substitution is the look these tests lock in.
 
@@ -70,7 +70,7 @@ uv run python certgen.py \
   --date "2026-03-20" \
   --instructor "Dr. Jane Smith" \
   --ce-credits 3 \
-  --ce-types "APA,NASP,NY,NBCC" \
+  --ce-types "APA,NASP,NY,NBCC,Attendance" \
   --start-time "08:47" \
   --end-time "12:11" \
   --zoom-report "path/to/zoom_attendance.xlsx" \
@@ -85,7 +85,7 @@ uv run python certgen.py \
 | `--end-date` | no | Multi-day end date, `YYYY-MM-DD` |
 | `--instructor` | yes | Instructor name printed on the certificate |
 | `--ce-credits` | yes | Credit count in steps of 0.25, for example `3` or `1.5` (printed as `1.5`, never `3.0`) |
-| `--ce-types` | yes | Comma-separated types offered, for example `APA,NASP,NY,NBCC` |
+| `--ce-types` | yes | Comma-separated types offered, for example `APA,NASP,NY,NBCC,Attendance` |
 | `--start-time` | yes | Session start, `HH:MM` |
 | `--end-time` | yes | Session end, `HH:MM` |
 | `--in-person` | no | In-person wording. Default is virtual |

@@ -80,6 +80,10 @@ def validate_attendance(
     before late join, early leave, and gaps are measured. A reconnect before
     the session starts or after it ends is therefore never a gap.
 
+    A unique-users Zoom export has no join or leave times, only a total.
+    That person is eligible when the session length minus that total is at
+    most 15 minutes.
+
     Args:
         participant: Aggregated attendance data for one person.
         session_start: Official session start datetime.
@@ -88,6 +92,11 @@ def validate_attendance(
     Returns:
         ``AttendanceResult`` with eligibility determination and detailed metrics.
     """
+    # A reported total has no join or leave. Empty segments with both clocks
+    # set stay on the span path (no attended time inside the window).
+    if participant.first_join is None or participant.last_leave is None:
+        return _validate_reported_total(participant, session_start, session_end)
+
     spans = _spans_in_window(participant.segments, session_start, session_end)
 
     if not spans:
@@ -138,8 +147,9 @@ def validate_all(
 
     Each participant's name is normalized via ``normalize_name()`` before
     being used as the dictionary key. If two participants normalize to the
-    same key, later entries overwrite earlier ones (callers are responsible
-    for deduplication if that matters).
+    same key, later entries overwrite earlier ones. Certificate generation
+    does not use this helper for that case: a repeated Zoom name stays
+    ambiguous and is not certified from the other row's total.
 
     Args:
         participants: List of participants to validate.
@@ -199,6 +209,35 @@ def _spans_in_window(
         else:
             merged.append((start, end))
     return merged
+
+
+def _validate_reported_total(
+    participant: ParticipantAttendance,
+    session_start: datetime,
+    session_end: datetime,
+) -> AttendanceResult:
+    """Judge a unique-users total against the entered session length."""
+    session_minutes = _minutes_between(session_start, session_end)
+    attended = int(participant.total_attended_minutes)
+    missed = round(max(0.0, session_minutes - attended), 1)
+    is_eligible = missed <= _GRACE_MINUTES
+    failure_reason = (
+        None
+        if is_eligible
+        else (
+            f"attended {attended}m of {session_minutes:.0f}m "
+            f"(missed {missed:.1f}m > {_GRACE_MINUTES:.0f}m)"
+        )
+    )
+    return AttendanceResult(
+        is_eligible=is_eligible,
+        late_join_minutes=0.0,
+        early_leave_minutes=0.0,
+        mid_session_gaps_minutes=0.0,
+        total_missed_minutes=missed,
+        total_attended_minutes=attended,
+        failure_reason=failure_reason,
+    )
 
 
 def _result_when_no_segments(
