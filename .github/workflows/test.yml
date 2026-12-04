@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, prod-readiness-2026-11]
   workflow_dispatch:
 
 concurrency:
