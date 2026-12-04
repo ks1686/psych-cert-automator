@@ -1,8 +1,11 @@
-"""Zoom attendance report parser — reads .xlsx into typed participant data.
+"""Zoom attendance report parser — reads .xlsx or .csv into typed participant data.
 
-Parses a Zoom "Usage Report" attendance .xlsx export, extracts session
-metadata, filters out waiting-room segments, groups records by normalized
-participant name, and returns one ``ParticipantAttendance`` per unique person.
+Two exports are accepted:
+
+* The usage report, with a meeting clock and one row per join/leave segment.
+  Waiting-room rows are dropped and segments are grouped by person.
+* The unique-users report (name, total duration, guest). Each row is already
+  one person's total, so rows are not added together.
 """
 
 from __future__ import annotations
@@ -35,8 +38,12 @@ class ZoomSession:
             sorted by ``first_join`` ascending.
     """
 
-    session_start: datetime
-    session_end: datetime
+    session_start: datetime | None
+    """Meeting start from the usage report. ``None`` for a unique-users export."""
+
+    session_end: datetime | None
+    """Meeting end from the usage report. ``None`` for a unique-users export."""
+
     participants: tuple[ParticipantAttendance, ...]
     host: str | None = None
     """Meeting host display name (email parenthetical removed), if listed."""
@@ -62,18 +69,22 @@ class ZoomParseError(Exception):
 def parse_zoom_attendance(filepath: str) -> ZoomSession:
     """Parse a Zoom attendance report (.xlsx or .csv) into typed participant data.
 
-    The participant header row is found by keyword ("Join time"), so an extra
+    The usage-report header row is found by keyword ("Join time"), so an extra
     title row above the report, or the Zoom web CSV layout, still parses.
     Meeting start/end (and host, when present) come from the metadata block
     above it. Waiting-room segments are dropped, records are grouped by
     normalized name and, when people share a name, by email.
 
+    A unique-users export has ``Name`` and ``Total duration`` and no join
+    time. Each row becomes one person. Duplicate names are kept as separate
+    rows and are not summed.
+
     Args:
         filepath: Path to the Zoom attendance report.
 
     Returns:
-        A ``ZoomSession`` containing session times and one
-        ``ParticipantAttendance`` per unique person.
+        A ``ZoomSession`` containing session times (when the file has them)
+        and one ``ParticipantAttendance`` per person.
 
     Raises:
         ZoomParseError: If the file is missing, unreadable, or contains
@@ -88,10 +99,16 @@ def parse_zoom_attendance(filepath: str) -> ZoomSession:
 
     header_idx = _find_header_row(rows)
     if header_idx is None:
-        raise ZoomParseError(
-            filepath=filepath,
-            reason="could not find the participant header row (with a 'Join time' column)",
-        )
+        unique_idx = _find_unique_header_row(rows)
+        if unique_idx is None:
+            raise ZoomParseError(
+                filepath=filepath,
+                reason=(
+                    "could not find a participant header row "
+                    "(Join time, or Name and Total duration)"
+                ),
+            )
+        return _parse_unique_users(rows, unique_idx, filepath)
     columns = _participant_columns(rows[header_idx])
     if columns is None:
         raise ZoomParseError(
@@ -120,7 +137,7 @@ def parse_zoom_attendance(filepath: str) -> ZoomSession:
             continue
         participants.append(replace(person, name_raw=label))
 
-    participants.sort(key=lambda p: p.first_join)
+    participants.sort(key=_join_sort_key)
 
     if host is None and host_email:
         host = _host_by_email(active, host_email)
@@ -160,11 +177,93 @@ def _cell(row: tuple[object, ...], idx: int | None) -> object:
     return row[idx]
 
 
+def _join_sort_key(person: ParticipantAttendance) -> datetime:
+    """Sort key for usage-report participants, which always have a join time."""
+    if person.first_join is None:
+        return datetime.min  # noqa: DTZ901 — Zoom clocks in this parser are naive.
+    return person.first_join
+
+
 def _find_header_row(rows: list[tuple[object, ...]]) -> int | None:
     for i, row in enumerate(rows[:_HEADER_SCAN_ROWS]):
         if any(_text(cell).startswith("join time") for cell in row):
             return i
     return None
+
+
+def _find_unique_header_row(rows: list[tuple[object, ...]]) -> int | None:
+    """Header of a unique-users export: name and duration, no join time."""
+    for i, row in enumerate(rows[:_HEADER_SCAN_ROWS]):
+        labels = [_text(cell) for cell in row]
+        has_name = any(label.startswith("name") for label in labels)
+        has_duration = any("duration" in label for label in labels)
+        has_join = any(label.startswith("join time") for label in labels)
+        if has_name and has_duration and not has_join:
+            return i
+    return None
+
+
+def _parse_unique_users(
+    rows: list[tuple[object, ...]],
+    header_idx: int,
+    filepath: str,
+) -> ZoomSession:
+    """One participant per row. Totals are not summed across duplicate names."""
+    labels = [_text(cell) for cell in rows[header_idx]]
+    name_idx = next(i for i, label in enumerate(labels) if label.startswith("name"))
+    duration_idx = next(i for i, label in enumerate(labels) if "duration" in label)
+    guest_idx = next((i for i, label in enumerate(labels) if label == "guest"), None)
+
+    participants: list[ParticipantAttendance] = []
+    for row in rows[header_idx + 1 :]:
+        if not row or _cell(row, name_idx) is None:
+            continue
+        name = _parse_name_cell(_cell(row, name_idx), filepath)
+        duration = _parse_duration_cell(_cell(row, duration_idx), name, filepath)
+        if guest_idx is not None:
+            # Validate Yes/No. Guests stay in the list; the column is not a filter.
+            _ = _parse_yes_no(_cell(row, guest_idx), "guest", name, filepath)
+        participants.append(ParticipantAttendance.from_total_duration(name, duration))
+
+    participants.sort(key=lambda person: person.name_raw.casefold())
+    return ZoomSession(
+        session_start=None,
+        session_end=None,
+        participants=tuple(_label_repeated_unique_rows(participants)),
+        host=None,
+    )
+
+
+def _label_repeated_unique_rows(
+    participants: list[ParticipantAttendance],
+) -> list[ParticipantAttendance]:
+    """Give a repeated display name a distinct label. Do not add the totals.
+
+    Name matching ignores a parenthetical, so ``Ada (40 min)`` and
+    ``Ada (180 min)`` are the same name and come back ambiguous. Review
+    Matches can pick one row. Neither total is used for the other person.
+    """
+    counts: dict[str, int] = {}
+    for person in participants:
+        key = person.name_raw.casefold()
+        counts[key] = counts.get(key, 0) + 1
+    if all(count == 1 for count in counts.values()):
+        return participants
+
+    seen: dict[str, int] = {}
+    labelled: list[ParticipantAttendance] = []
+    for person in participants:
+        key = person.name_raw.casefold()
+        if counts[key] == 1:
+            labelled.append(person)
+            continue
+        minutes = int(person.total_attended_minutes)
+        base = f"{person.name_raw} ({minutes} min)"
+        seen[base.casefold()] = seen.get(base.casefold(), 0) + 1
+        nth = seen[base.casefold()]
+        label = base if nth == 1 else f"{person.name_raw} ({minutes} min, row {nth})"
+        labelled.append(replace(person, name_raw=label))
+    return labelled
 
 
 def _participant_columns(header: tuple[object, ...]) -> _ColumnMap | None:

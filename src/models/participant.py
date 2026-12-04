@@ -71,11 +71,18 @@ class ParticipantAttendance:
     segments: tuple[AttendanceRecord, ...]
     """Non-waiting-room segments, sorted by join_time ascending."""
 
-    first_join: datetime
-    """Earliest join time across all non-waiting-room segments."""
+    first_join: datetime | None
+    """Earliest join time across all non-waiting-room segments.
 
-    last_leave: datetime
-    """Latest leave time across all non-waiting-room segments."""
+    ``None`` when the Zoom export is the unique-users report, which has a
+    total duration and no join or leave times.
+    """
+
+    last_leave: datetime | None
+    """Latest leave time across all non-waiting-room segments.
+
+    ``None`` on a unique-users export. See ``first_join``.
+    """
 
     total_attended_minutes: Minutes
     """Sum of duration_minutes across all non-waiting-room segments."""
@@ -127,6 +134,26 @@ class ParticipantAttendance:
             last_leave=last_leave,
             total_attended_minutes=Minutes(total),
             email=email,
+        )
+
+    @classmethod
+    def from_total_duration(
+        cls,
+        name_raw: str,
+        total_minutes: int,
+    ) -> ParticipantAttendance:
+        """One person from a unique-users Zoom export.
+
+        That export has a name and a total duration, and no join or leave
+        times. Rows are not added together: each row is already that
+        person's total.
+        """
+        return cls(
+            name_raw=name_raw,
+            segments=(),
+            first_join=None,
+            last_leave=None,
+            total_attended_minutes=Minutes(total_minutes),
         )
 
 

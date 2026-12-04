@@ -67,3 +67,66 @@ def test_dropdown_export_keeps_license_number(tmp_path: Path) -> None:
     requests = parse_qualtrics_export(str(path))
     assert len(requests) == 1
     assert requests[0].license_number == "012345"
+
+
+def test_selected_choice_prompt_still_attaches_ny_license(tmp_path: Path) -> None:
+    """The dropdown value repeats '(please enter license #)'; still attach it.
+
+    A person who picks APA and New York in one cell gets two requests. Only
+    the New York request carries the license number.
+    """
+    path = tmp_path / "qualtrics.xlsx"
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.append(
+        [
+            "Name (as you would like it to appear on your CE certificate):",
+            "Preferred email address:",
+            "Type of CE credit needed: - Selected Choice",
+            "Type of CE credit needed: - Psychologist (New York) (please enter license #) - Text",
+        ]
+    )
+    sheet.append(
+        [
+            "Riley Okonkwo",
+            "riley.okonkwo@example.com",
+            "Psychologist (APA),Psychologist (New York) (please enter license #)",
+            "012345",
+        ]
+    )
+    book.save(path)
+    book.close()
+
+    requests = parse_qualtrics_export(str(path))
+    by_type = {str(request.ce_type): request for request in requests}
+    assert set(by_type) == {"Psychologist (APA)", "Psychologist (New York)"}
+    assert by_type["Psychologist (APA)"].license_number is None
+    assert by_type["Psychologist (New York)"].license_number == "012345"
+
+
+def test_choice_parenthetical_without_a_license_stays(tmp_path: Path) -> None:
+    """``(Mentor)`` is part of the choice. It is not a license prompt."""
+    path = tmp_path / "qualtrics.xlsx"
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.append(
+        [
+            "Name (as you would like it to appear on your CE certificate):",
+            "Preferred email address:",
+            "Type of CE credit needed: - Selected Choice",
+        ]
+    )
+    sheet.append(
+        [
+            "Ada Example",
+            "ada@example.test",
+            "Social Worker (Mentor)",
+        ]
+    )
+    book.save(path)
+    book.close()
+
+    requests = parse_qualtrics_export(str(path))
+    assert [str(request.ce_type) for request in requests] == ["Social Worker (Mentor)"]

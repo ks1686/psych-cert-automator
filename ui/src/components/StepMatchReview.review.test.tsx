@@ -95,3 +95,55 @@ test("Include sends the match back as an override with the typed session times",
     expect.objectContaining({ overrides: { "Sam Rivera": "Sam" }, matches: [confirmed] }),
   );
 });
+
+test("keeps the workshop date when Next reapplies overrides", async () => {
+  const user = userEvent.setup();
+  const onNext = vi.fn();
+  const fetchMock = vi.fn().mockResolvedValue(
+    new Response(JSON.stringify({ matches: data.matches }), { status: 200 }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+
+  const clockless: MatchData = {
+    ...data,
+    overrides: { "Sam Rivera": "Sam" },
+    sessionStart: "",
+    sessionEnd: "",
+    trainingDate: "2026-11-02",
+    zoomParticipants: [
+      {
+        name: "Sam",
+        first_join: null,
+        last_leave: null,
+        total_attended_minutes: 180,
+        segments_count: 1,
+      },
+    ],
+  };
+
+  const { unmount } = render(
+    <StepMatchReview initialData={clockless} onBack={vi.fn()} onNext={onNext} />,
+  );
+  await user.click(screen.getByRole("button", { name: "Next" }));
+
+  const firstBody = JSON.parse(fetchMock.mock.calls[0][1].body as string) as {
+    training_date?: string;
+  };
+  expect(firstBody.training_date).toBe("2026-11-02");
+  expect(onNext).toHaveBeenCalledWith(
+    expect.objectContaining({ trainingDate: "2026-11-02" }),
+  );
+
+  const carried = onNext.mock.calls[0][0] as MatchData;
+  unmount();
+  onNext.mockClear();
+  fetchMock.mockClear();
+
+  render(<StepMatchReview initialData={carried} onBack={vi.fn()} onNext={onNext} />);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+
+  const secondBody = JSON.parse(fetchMock.mock.calls[0][1].body as string) as {
+    training_date?: string;
+  };
+  expect(secondBody.training_date).toBe("2026-11-02");
+});

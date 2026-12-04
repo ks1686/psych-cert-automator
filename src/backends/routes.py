@@ -30,7 +30,13 @@ from src.generator.certificate import (
     certificate_warnings,
     generate_certificate,
 )
-from src.matcher.name_matcher import CONFIRMED_CONFIDENCE, match_requests, person_groups
+from src.matcher.name_matcher import (
+    CONFIRMED_CONFIDENCE,
+    match_requests,
+    person_groups,
+    resolve_matched_row,
+    rows_by_label,
+)
 from src.models.certificate import (
     CertificateOutput,
     MatchAmbiguous,
@@ -67,8 +73,8 @@ class ParseParticipant(BaseModel):
     """Serialisable participant summary from Zoom attendance."""
 
     name_raw: str
-    first_join: str
-    last_leave: str
+    first_join: str | None
+    last_leave: str | None
     total_attended_minutes: int
     segment_count: int
 
@@ -85,8 +91,8 @@ class ParseCERequest(BaseModel):
 class ParseResponse(BaseModel):
     """Response for ``POST /api/parse``."""
 
-    session_start: str
-    session_end: str
+    session_start: str | None
+    session_end: str | None
     participants: list[ParseParticipant]
     ce_requests: list[ParseCERequest]
     participant_count: int
@@ -98,8 +104,8 @@ class MatchParticipantBrief(BaseModel):
     """Minimal Zoom participant entry for the match endpoint."""
 
     name: str
-    first_join: datetime
-    last_leave: datetime
+    first_join: datetime | None = None
+    last_leave: datetime | None = None
     total_attended_minutes: int
     segments_count: int
 
@@ -125,6 +131,8 @@ class MatchRequest(BaseModel):
     # meeting window above, on the meeting's date, exactly like /generate.
     start_time: time | None = None
     end_time: time | None = None
+    # Workshop date. Used when the Zoom file has no meeting clock.
+    training_date: date | None = None
     # When set, attendance uses full Zoom segments (same as generate).
     zoom_path: str | None = None
 
@@ -208,6 +216,11 @@ class DownloadZipRequest(BaseModel):
 
 
 def _participant_from_brief(brief: MatchParticipantBrief) -> ParticipantAttendance:
+    if brief.first_join is None or brief.last_leave is None:
+        return ParticipantAttendance.from_total_duration(
+            brief.name,
+            brief.total_attended_minutes,
+        )
     record = AttendanceRecord(
         name_raw=brief.name,
         email=None,
@@ -322,8 +335,8 @@ async def parse_endpoint(request: ParseRequest) -> ParseResponse:
     participants = [
         ParseParticipant(
             name_raw=p.name_raw,
-            first_join=p.first_join.isoformat(),
-            last_leave=p.last_leave.isoformat(),
+            first_join=p.first_join.isoformat() if p.first_join is not None else None,
+            last_leave=p.last_leave.isoformat() if p.last_leave is not None else None,
             total_attended_minutes=int(p.total_attended_minutes),
             segment_count=len(p.segments),
         )
@@ -341,8 +354,16 @@ async def parse_endpoint(request: ParseRequest) -> ParseResponse:
     ]
 
     return ParseResponse(
-        session_start=zoom_session.session_start.isoformat(),
-        session_end=zoom_session.session_end.isoformat(),
+        session_start=(
+            zoom_session.session_start.isoformat()
+            if zoom_session.session_start is not None
+            else None
+        ),
+        session_end=(
+            zoom_session.session_end.isoformat()
+            if zoom_session.session_end is not None
+            else None
+        ),
         participants=participants,
         ce_requests=ce_requests,
         participant_count=len(participants),
@@ -353,11 +374,12 @@ async def parse_endpoint(request: ParseRequest) -> ParseResponse:
 
 async def _match_participants(
     request: MatchRequest,
-) -> tuple[list[ParticipantAttendance], datetime, datetime]:
-    """Zoom participants and the meeting window for /match.
+) -> tuple[list[ParticipantAttendance], datetime | None, datetime | None]:
+    """Zoom participants and the meeting clock for /match.
 
     Parses ``zoom_path`` when given (same fidelity as /generate); otherwise
-    uses the participant briefs the UI sent.
+    uses the participant briefs the UI sent. A missing clock means the file
+    has no meeting times. ``judged_window`` then uses ``training_date``.
     """
     if request.zoom_path:
         try:
@@ -366,22 +388,20 @@ async def _match_participants(
             )
         except (FileNotFoundError, ZoomParseError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return (
-            list(zoom_session.participants),
-            request.session_start or zoom_session.session_start,
-            request.session_end or zoom_session.session_end,
-        )
+        start = request.session_start or zoom_session.session_start
+        end = request.session_end or zoom_session.session_end
+        return list(zoom_session.participants), start, end
     if not request.zoom_participants:
         raise HTTPException(
             status_code=400,
             detail="zoom_participants must not be empty when zoom_path is omitted",
         )
     participants = [_participant_from_brief(p) for p in request.zoom_participants]
-    return (
-        participants,
-        request.session_start or min(p.first_join for p in participants),
-        request.session_end or max(p.last_leave for p in participants),
-    )
+    joins = [p.first_join for p in participants if p.first_join is not None]
+    leaves = [p.last_leave for p in participants if p.last_leave is not None]
+    start = request.session_start or (min(joins) if joins else None)
+    end = request.session_end or (max(leaves) if leaves else None)
+    return participants, start, end
 
 
 @router.post("/match", response_model=MatchResponse)
@@ -398,28 +418,36 @@ async def match_endpoint(request: MatchRequest) -> MatchResponse:
     if not request.ce_requests:
         raise HTTPException(status_code=400, detail="ce_requests must not be empty")
 
-    participants, session_start, session_end = await _match_participants(request)
-    # The Zoom meeting window is real when it comes from the file or the UI;
-    # a window guessed from participant join times is not clipped against.
-    session_start, session_end, window_warning = judged_window(
-        session_start,
-        session_end,
-        request.start_time,
-        request.end_time,
-        clip_to_meeting=bool(request.zoom_path or (request.session_start and request.session_end)),
-    )
+    participants, meeting_start, meeting_end = await _match_participants(request)
+    # The Zoom meeting window is real when it comes from the file.
+    # A window guessed from participant join times is not clipped against.
+    # A file with no clock is judged from the workshop date and entered times.
+    try:
+        session_start, session_end, window_warning = judged_window(
+            meeting_start,
+            meeting_end,
+            request.start_time,
+            request.end_time,
+            on_date=request.training_date,
+            clip_to_meeting=bool(
+                request.zoom_path or (request.session_start and request.session_end)
+            ),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    zoom_lookup: dict[str, ParticipantAttendance] = {}
-    for p in participants:
-        zoom_lookup.setdefault(p.name_raw, p)
+    by_label = rows_by_label(participants)
     pairs = [(r.name_on_certificate, r.email) for r in request.ce_requests]
 
     results = await asyncio.to_thread(
         lambda: match_requests(
-            list(zoom_lookup),
+            [person.name_raw for person in participants],
             pairs,
             request.overrides,
-            zoom_emails={name: p.email for name, p in zoom_lookup.items()},
+            zoom_emails={
+                label: next((row.email for row in rows if row.email), None)
+                for label, rows in by_label.items()
+            },
         ),
     )
 
@@ -433,10 +461,9 @@ async def match_endpoint(request: MatchRequest) -> MatchResponse:
         first = indices[0]
         q_name = pairs[first][0]
         email = next((pairs[i][1] for i in indices if pairs[i][1]), None)
-        match_result = results[first]
+        match_result, participant = resolve_matched_row(results[first], by_label)
         match match_result:
             case MatchSuccess(matched_name=matched, confidence=conf):
-                participant = zoom_lookup.get(matched)
                 entries.append(
                     MatchEntry(
                         kind="success",

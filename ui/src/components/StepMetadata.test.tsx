@@ -14,7 +14,7 @@ const validMetadata: MetadataFormData = {
   isMultiDay: false,
   instructor: "Dr. Jane Smith",
   ceCredits: 3,
-  ceTypes: { apa: true, nasp: false, ny: false, nbcc: false },
+  ceTypes: { apa: true, nasp: false, ny: false, nbcc: false, attendance: false },
   startTime: "09:00",
   endTime: "12:00",
   isVirtual: true,
@@ -104,6 +104,9 @@ test("offers APA, NASP, NY, and NBCC CE types without BCBA", () => {
   expect(screen.getByRole("checkbox", { name: "NASP" })).toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: "NY" })).toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: "NBCC" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("checkbox", { name: "Certificate of Attendance" }),
+  ).toBeChecked();
   expect(
     screen.queryByRole("checkbox", { name: /BCBA/i }),
   ).not.toBeInTheDocument();

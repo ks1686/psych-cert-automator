@@ -6,17 +6,16 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
 
 from src.models.credits import format_ce_credits
+from src.models.template_key import TemplateKey, resolve_template_key
 
 if TYPE_CHECKING:
     from datetime import date
-
-TemplateKey = Literal["apa", "ny", "nasp", "nbcc", "attendance"]
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -24,14 +23,6 @@ _NSMAP = {"w": _W_NS}
 _HYPERLINK_INSTR_RE = re.compile(r'^\s*HYPERLINK\s+".*"\s*$')
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-
-_APA_RE = re.compile(r"\bAPA\b|psychologist\s*\(\s*APA\s*\)", re.IGNORECASE)
-_NY_RE = re.compile(
-    r"\bNY\b|New York|psychologist\s*\(\s*New York\s*\)",
-    re.IGNORECASE,
-)
-_NASP_RE = re.compile(r"\bNASP\b|school psychologist", re.IGNORECASE)
-_NBCC_RE = re.compile(r"\bNBCC\b|counselor", re.IGNORECASE)
 
 _DEFAULT_VIRTUAL_LOCATION = "Virtual Event"
 _DEFAULT_VIRTUAL_FORMAT = "Live Webinar"
@@ -68,27 +59,6 @@ def templates_dir() -> Path:
     if isinstance(meipass, str) and meipass:
         return Path(meipass) / "templates"
     return _REPO_ROOT / "templates"
-
-
-def resolve_template_key(ce_type: str) -> TemplateKey:
-    """Map a Qualtrics CE type string to a template key.
-
-    Known NY / APA / NASP / NBCC (Counselor) signals get their dedicated
-    template. Everything else (including former BCBA requests) falls back to
-    Certificate of Attendance.
-    """
-    text = ce_type.strip()
-    if not text:
-        return "attendance"
-    if _APA_RE.search(text):
-        return "apa"
-    if _NY_RE.search(text):
-        return "ny"
-    if _NASP_RE.search(text):
-        return "nasp"
-    if _NBCC_RE.search(text):
-        return "nbcc"
-    return "attendance"
 
 
 def template_path_for(ce_type: str) -> Path:

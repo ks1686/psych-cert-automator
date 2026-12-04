@@ -63,13 +63,13 @@ Tauri v2 (Rust) → React frontend (ui/src/) → HTTP localhost:8008 → FastAPI
 
 - Prefer filling official Word (`.docx`) CE templates (mail-merge) over the generic fpdf layout; PDF conversion uses bundled `dxpdf` and soft-fails to writing `.docx` with a warning if conversion fails
 - Supported CE types are NY, APA, NASP, NBCC (Counselors), and Certificate of Attendance; remove BCBA
-- Certificate of Attendance is the fallback when the Qualtrics CE type has no matching NY/APA/NASP/NBCC template
+- Certificate of Attendance is a selectable offered type (on by default in the wizard). It is the template when the Qualtrics CE type has no matching NY/APA/NASP/NBCC template, and it is issued only when attendance is offered
 - Multi-day events should show a start–end date range on the certificate (single-date vs range may change later)
 - Keep event span (single-day vs multi-day) and delivery (virtual vs in-person) as separate controls; in-person shows a Location field, virtual locks the template’s virtual Location/Format strings
 - Auto-detect the Zoom host from the attendance report and pre-exclude them in Review Matches with an override checkbox
 - Provide a per-row Exclude checkbox in Review Matches for stragglers who should not receive a certificate
 - Use the combined NASP template that supports both virtual and in-person wording (`NASP Certificate TEMPLATE.docx`), not the virtual-only `TEMPLATE-2`
-- Emit one certificate file per person named `LastName_CECertificate_InstructorLastName_Date` (zip optional); disambiguate when attendees share the same name; Downloads as the output location is fine without a custom path system
+- Emit one certificate file per person named `{Last} CE Certificate - {InstructorLast} {M.D.YY} {label}` where the label is blank for APA, else NY, NASP, NBCC, or COA (zip optional); disambiguate with the first name when attendees share that filename; Downloads as the output location is fine without a custom path system
 - After a generate run, deleting output files and running again must recreate certificates (do not leave Generate permanently unavailable or rely on stale download tokens)
 - Prefer signed and notarized macOS builds distributed via GitHub Releases (Developer ID Application); Apple Development identity is for local codesign only — not Gatekeeper/release/notarization
 - When verifying, run the full UI workflow end-to-end on the live app; keep Windows, macOS, and Linux support intact

@@ -74,10 +74,10 @@ def _output(name: str) -> CertificateOutput:
 @pytest.mark.parametrize(
     ("name", "stem"),
     [
-        ("Mark Roe, Ph.D.", "Roe_CECertificate_Presenter_11.2.26"),
-        ("Mark Roe PhD", "Roe_CECertificate_Presenter_11.2.26"),
-        ("Mark Roe, M.A., LPC", "Roe_CECertificate_Presenter_11.2.26"),
-        ("Li Ma", "Ma_CECertificate_Presenter_11.2.26"),
+        ("Mark Roe, Ph.D.", "Roe CE Certificate - Presenter 11.2.26"),
+        ("Mark Roe PhD", "Roe CE Certificate - Presenter 11.2.26"),
+        ("Mark Roe, M.A., LPC", "Roe CE Certificate - Presenter 11.2.26"),
+        ("Li Ma", "Ma CE Certificate - Presenter 11.2.26"),
     ],
 )
 def test_filename_uses_the_surname_not_a_credential(name: str, stem: str) -> None:
@@ -170,11 +170,11 @@ def test_rerun_warns_which_files_are_current(
     first = run()
     assert not [w for w in first.warnings if "current" in w]
     second = run()
-    assert Path(second.generated_paths[0]).name == "Ontime_CECertificate_Presenter_11.2.26_2.pdf"
+    assert Path(second.generated_paths[0]).name == "Ontime CE Certificate - Presenter 11.2.26_2.pdf"
     current = [w for w in second.warnings if "current" in w]
     assert any(
-        "Ontime_CECertificate_Presenter_11.2.26_2.pdf" in w
-        and "Ontime_CECertificate_Presenter_11.2.26.pdf" in w
+        "Ontime CE Certificate - Presenter 11.2.26_2.pdf" in w
+        and "Ontime CE Certificate - Presenter 11.2.26.pdf" in w
         for w in current
     ), second.warnings
     assert any("ineligibility_report_2.xlsx" in w for w in current), second.warnings

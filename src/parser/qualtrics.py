@@ -34,9 +34,15 @@ _EMAIL_KW: tuple[str, ...] = ("preferred email",)
 _SUBMITTED_HEADERS: tuple[str, ...] = ("recorded date", "recordeddate", "end date", "enddate")
 """Submission-time columns, best first (Recorded Date, then End Date)."""
 _LICENSE_PROMPT_RE: re.Pattern[str] = re.compile(
-    r"\([^)]*(?:license|certificate|enter|#)[^)]*\)", re.IGNORECASE,
+    r"\([^)]*(?:license|certificate|#)[^)]*\)",
+    re.IGNORECASE,
 )
-"""Match a parenthetical mentioning a license or certificate."""
+"""Match a parenthetical that asks for a license or certificate number.
+
+``enter`` is not enough on its own: ``(Mentor)`` and ``(Center …)`` are real
+choice text, not a license prompt. ``(please enter license #)`` still matches
+because it contains ``license`` and ``#``. ``(New York)`` does not match.
+"""
 
 
 @unique
@@ -195,7 +201,7 @@ def _scan_ce_column(
         case _CeColKind.SELECTION:
             ce_checkbox_cols.append((ce_name, col_idx))
         case _CeColKind.LICENSE:
-            license_cols[ce_name] = col_idx
+            license_cols[_normalize_ce_name(ce_name)] = col_idx
         case _CeColKind.UNKNOWN:
             pass
 
@@ -235,6 +241,18 @@ def _cell_datetime(value: object) -> datetime | None:
 def _split_ce_types(raw: str) -> list[str]:
     """Split comma-separated CE type selection into individual types."""
     return [t.strip() for t in raw.split(",") if t.strip()]
+
+
+def _normalize_ce_name(name: str) -> str:
+    """Drop a trailing ``(please enter license #)`` prompt from a choice label.
+
+    Qualtrics stores that prompt both in the license column header and in the
+    selected-choice cell. The header parser already removes it when it names
+    the license column; the selected value has to be cleaned the same way or
+    the NY license number never attaches.
+    """
+    cleaned = _LICENSE_PROMPT_RE.sub("", name).strip()
+    return cleaned or name.strip()
 
 
 # ── Row parsing ────────────────────────────────────────────────────────────
@@ -277,7 +295,8 @@ def _from_selection(
     row_values: list[object],
 ) -> Iterator[CERequest]:
     """Yield CERequests from a single/multi-select CE dropdown value."""
-    for ce_name in _split_ce_types(raw_ce):
+    for raw_name in _split_ce_types(raw_ce):
+        ce_name = _normalize_ce_name(raw_name)
         license_number = _lookup_license(ce_name, layout.license_cols, row_values)
         yield CERequest(
             name_on_certificate=name,
@@ -295,10 +314,11 @@ def _from_checkboxes(
     layout: _ColumnLayout,
 ) -> Iterator[CERequest]:
     """Yield CERequests from checkbox-style CE type columns."""
-    for ce_name, col_idx in cols:
+    for raw_name, col_idx in cols:
         value = _cell_str(row_values[col_idx])
         if not value:
             continue
+        ce_name = _normalize_ce_name(raw_name)
         license_number = _lookup_license(ce_name, layout.license_cols, row_values)
         yield CERequest(
             name_on_certificate=name,

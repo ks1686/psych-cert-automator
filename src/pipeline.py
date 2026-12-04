@@ -236,12 +236,13 @@ def rerun_warnings(
     return warnings
 
 
-def judged_window(
-    meeting_start: datetime,
-    meeting_end: datetime,
+def judged_window(  # noqa: PLR0913
+    meeting_start: datetime | None,
+    meeting_end: datetime | None,
     start_time: time | None,
     end_time: time | None,
     *,
+    on_date: date | None = None,
     clip_to_meeting: bool = True,
 ) -> tuple[datetime, datetime, str | None]:
     """Return the attendance window and a warning when Zoom and the entry disagree.
@@ -259,7 +260,13 @@ def judged_window(
     used. ``clip_to_meeting=False`` skips the overlap for callers whose
     "meeting" window is only a guess. If the two windows do not overlap at
     all, the entered times are used and the warning says so.
+
+    A unique-users export has no meeting clock. Pass ``on_date`` with the
+    workshop date and the entered times. That window is not clipped.
     """
+    if meeting_start is None or meeting_end is None:
+        entered_start, entered_end = _entered_on_date(on_date, start_time, end_time)
+        return entered_start, entered_end, None
     if start_time is None or end_time is None:
         return meeting_start, meeting_end, None
     day = meeting_start.date()
@@ -291,6 +298,25 @@ def judged_window(
         f"The Zoom meeting ran {zoom_text}, but the session was entered as "
         f"{entered_text}. Attendance was judged from {start:%H:%M} to {end:%H:%M}.",
     )
+
+
+def _entered_on_date(
+    on_date: date | None,
+    start_time: time | None,
+    end_time: time | None,
+) -> tuple[datetime, datetime]:
+    """Workshop window when the Zoom file has no meeting clock."""
+    if on_date is None or start_time is None or end_time is None:
+        msg = (
+            "This Zoom report has no meeting clock. Enter the session date "
+            "and start and end times."
+        )
+        raise ValueError(msg)
+    entered_start = datetime.combine(on_date, start_time)
+    entered_end = datetime.combine(on_date, end_time)
+    if entered_end <= entered_start:
+        entered_end += timedelta(days=1)
+    return entered_start, entered_end
 
 
 # ── Public entry point ─────────────────────────────────────────────────────────────
@@ -405,6 +431,7 @@ def run_pipeline(  # noqa: PLR0913
             zoom_session.session_end,
             start_time,
             end_time,
+            on_date=training_date,
         )
         eligible, ineligible = _classify_requests(
             matches,
@@ -476,6 +503,13 @@ def _ambiguous_reason(
     matches: list[tuple[CERequest, ParticipantAttendance | None, object]],
 ) -> str:
     """Why a request could not be tied to one Zoom attendee."""
+    if len(candidates) > 1 and len({normalize_name(name) for name in candidates}) == 1:
+        shown = ", ".join(candidates)
+        return (
+            f"The Zoom report has {len(candidates)} rows for this name ({shown}). "
+            "The totals were not combined. Leave one row in the export, or pick "
+            "the row in Review Matches."
+        )
     if len(candidates) != 1:
         return f"Multiple Zoom matches: {', '.join(candidates)}"
     [zoom_name] = candidates
@@ -587,8 +621,13 @@ def _offered_template_keys(ce_types: list[str]) -> set[str]:
 
 
 def _is_unoffered_specialty(request: CERequest, offered_keys: set[str]) -> bool:
-    request_key = resolve_template_key(str(request.ce_type))
-    return request_key in {"apa", "ny", "nasp", "nbcc"} and request_key not in offered_keys
+    """True when this request's template was not selected for the workshop.
+
+    Certificate of Attendance is one of the offered types, same as NY, APA,
+    NASP, and NBCC. A Qualtrics choice that is none of those four still uses
+    the attendance template, and it is issued only when attendance is offered.
+    """
+    return resolve_template_key(str(request.ce_type)) not in offered_keys
 
 
 def _load_override_csv(filepath: str) -> dict[str, str]:

@@ -24,7 +24,7 @@ def test_cli_generates_pilot_certificates(tmp_path: Path) -> None:
             "--ce-credits",
             "3",
             "--ce-types",
-            "APA,NASP,NY,NBCC",
+            "APA,NASP,NY,NBCC,Attendance",
             "--start-time",
             "09:00",
             "--end-time",

@@ -25,6 +25,7 @@ export interface MetadataFormData {
     nasp: boolean;
     ny: boolean;
     nbcc: boolean;
+    attendance: boolean;
   };
   startTime: string;
   endTime: string;
@@ -59,7 +60,7 @@ const EMPTY_FORM: MetadataFormData = {
   isMultiDay: false,
   instructor: "",
   ceCredits: 0,
-  ceTypes: { apa: false, nasp: false, ny: false, nbcc: false },
+  ceTypes: { apa: false, nasp: false, ny: false, nbcc: false, attendance: true },
   startTime: "",
   endTime: "",
   isVirtual: true,
@@ -107,7 +108,8 @@ function validateFields(data: MetadataFormData): Record<string, string> {
     !data.ceTypes.apa &&
     !data.ceTypes.nasp &&
     !data.ceTypes.ny &&
-    !data.ceTypes.nbcc
+    !data.ceTypes.nbcc &&
+    !data.ceTypes.attendance
   ) {
     errors.ceTypes = "At least one CE type must be selected.";
   }
@@ -133,6 +135,7 @@ function ceTypesToString(ceTypes: MetadataFormData["ceTypes"]): string {
   if (ceTypes.nasp) selected.push("NASP");
   if (ceTypes.ny) selected.push("NY");
   if (ceTypes.nbcc) selected.push("NBCC");
+  if (ceTypes.attendance) selected.push("Attendance");
   return selected.join(",");
 }
 
@@ -143,6 +146,10 @@ function parseCeTypes(typesStr: string): MetadataFormData["ceTypes"] {
     nasp: parts.includes("NASP"),
     ny: parts.includes("NY"),
     nbcc: parts.includes("NBCC"),
+    attendance:
+      parts.includes("ATTENDANCE") ||
+      parts.includes("COA") ||
+      parts.includes("CERTIFICATE OF ATTENDANCE"),
   };
 }
 
@@ -379,8 +386,9 @@ export default function StepMetadata({
         <div className="space-y-2">
           <Label>CE Types Offered</Label>
           <p className="text-xs text-muted-foreground">
-            Certificate of Attendance is used automatically when a Qualtrics
-            request does not match NY, APA, NASP, or NBCC.
+            Certificate of Attendance covers a Qualtrics choice that is not
+            NY, APA, NASP, or NBCC, including a general certificate of
+            completion. Leave it checked when this workshop should issue one.
           </p>
           <div className="flex flex-wrap gap-6 pt-1">
             <div className="flex items-center gap-2">
@@ -421,6 +429,16 @@ export default function StepMetadata({
               />
               <Label htmlFor="nbcc" className="cursor-pointer font-normal">
                 NBCC
+              </Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="attendance"
+                checked={formData.ceTypes.attendance}
+                onCheckedChange={(checked) => updateCeType("attendance", checked)}
+              />
+              <Label htmlFor="attendance" className="cursor-pointer font-normal">
+                Certificate of Attendance
               </Label>
             </div>
           </div>

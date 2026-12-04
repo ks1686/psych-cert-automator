@@ -29,7 +29,9 @@ def test_certificate_filename_removes_path_separators() -> None:
         issue_date=date(2026, 3, 21),
     )
 
-    assert certificate.output_filename == "Jones_CECertificate_Smith_3.20.26.pdf"
+    assert certificate.output_filename == "Jones CE Certificate - Smith 3.20.26.pdf"
+    assert "/" not in certificate.output_filename
+    assert ".." not in certificate.output_filename
 
 
 def _workbook_xml(path: Path) -> str:

@@ -28,8 +28,8 @@ import { cn } from "@/lib/utils";
 
 interface ZoomParticipant {
   name_raw: string;
-  first_join: string;
-  last_leave: string;
+  first_join: string | null;
+  last_leave: string | null;
   total_attended_minutes: number;
   segment_count: number;
 }
@@ -42,8 +42,8 @@ interface CERequest {
 }
 
 interface ParseResponse {
-  session_start: string;
-  session_end: string;
+  session_start: string | null;
+  session_end: string | null;
   participants: ZoomParticipant[];
   ce_requests: CERequest[];
   participant_count: number;
@@ -64,10 +64,10 @@ export interface UploadData {
   participantCount: number;
   /** Total number of CE credit requests found */
   requestCount: number;
-  /** Earliest join time across all participants (ISO 8601) */
-  sessionStart: string;
-  /** Latest leave time across all participants (ISO 8601) */
-  sessionEnd: string;
+  /** Meeting clock from the Zoom file, when that export has one */
+  sessionStart: string | null;
+  /** Meeting clock from the Zoom file, when that export has one */
+  sessionEnd: string | null;
   /** Zoom meeting host display name, when detectable */
   zoomHost: string | null;
 }
@@ -85,13 +85,11 @@ interface StepUploadProps {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-function formatDatetime(iso: string): string {
-  try {
-    const d = new Date(iso);
-    return d.toLocaleString();
-  } catch {
-    return iso;
-  }
+function formatDatetime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString();
 }
 
 function truncatePath(path: string, maxLen = 48): string {

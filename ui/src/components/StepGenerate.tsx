@@ -108,7 +108,6 @@ function templateKey(ceType: string): "apa" | "ny" | "nasp" | "nbcc" | "attendan
 
 function isUnofferedSpecialty(ceType: string, offered: readonly string[]): boolean {
   const key = templateKey(ceType);
-  if (key === "attendance") return false;
   return !offered.some((code) => templateKey(code) === key);
 }
 

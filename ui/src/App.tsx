@@ -50,6 +50,7 @@ function deriveTrainingMetadata(
   if (metadata.ceTypes.nasp) ceTypes.push("NASP");
   if (metadata.ceTypes.ny) ceTypes.push("NY");
   if (metadata.ceTypes.nbcc) ceTypes.push("NBCC");
+  if (metadata.ceTypes.attendance) ceTypes.push("Attendance");
 
   return {
     title: metadata.title,
@@ -266,6 +267,7 @@ function WizardApp() {
     // meeting window (hosts often open early and close late).
     const startTime = sessionTimes?.startTime ?? "";
     const endTime = sessionTimes?.endTime ?? "";
+    const trainingDate = sessionTimes?.date ?? "";
     setTransitionPhase("matching");
     setMatchError(null);
 
@@ -280,10 +282,11 @@ function WizardApp() {
           zoom_path: data.zoomPath,
           zoom_participants: participants,
           ce_requests: requests,
-          session_start: data.sessionStart,
-          session_end: data.sessionEnd,
+          session_start: data.sessionStart || undefined,
+          session_end: data.sessionEnd || undefined,
           start_time: startTime || undefined,
           end_time: endTime || undefined,
+          training_date: trainingDate || undefined,
         }),
       });
 
@@ -301,8 +304,9 @@ function WizardApp() {
         excludedNames: [],
         zoomParticipants: participants,
         ceRequests: requests,
-        sessionStart: data.sessionStart,
-        sessionEnd: data.sessionEnd,
+        sessionStart: data.sessionStart ?? "",
+        sessionEnd: data.sessionEnd ?? "",
+        trainingDate,
         startTime,
         endTime,
         zoomHost: data.zoomHost,
